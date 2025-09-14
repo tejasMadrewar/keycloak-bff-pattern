@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Todo API Test (via Gateway)</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 40px; }
+        h1 { color: #333; }
+        button, input { margin: 5px; padding: 6px; font-size: 14px; }
+        table { border-collapse: collapse; width: 100%; margin-top: 15px; }
+        th, td { border: 1px solid #ccc; padding: 8px; text-align: left; }
+        th { background: #f0f0f0; }
+        .pagination { margin-top: 10px; }
+        #messageBox {
+          margin: 10px 0;
+          padding: 10px;
+          border-radius: 5px;
+          display: none;
+        }
+        #messageBox.success { background: #e0ffe0; color: #006600; border: 1px solid #66cc66; }
+        #messageBox.error { background: #ffe0e0; color: #660000; border: 1px solid #cc6666; }
+    </style>
+</head>
+<body>
+<h1>Todo API Test (Gateway BFF)</h1>
+
+<!-- Login & Logout -->
+<div>
+    <button onclick="login()">Login</button>
+    <button onclick="logout()">Logout</button>
+</div>
+
+<!-- Message Box -->
+<div id="messageBox"></div>
+
+<hr>
+
+<!-- Todos Table -->
+<h2>Todos</h2>
+<div>
+    <button onclick="loadTodos(1)">Load Todos</button>
+</div>
+<table id="todoTable">
+    <thead>
+    <tr>
+        <th>ID</th>
+        <th>Title</th>
+        <th>Description</th>
+        <th>Actions</th>
+    </tr>
+    </thead>
+    <tbody></tbody>
+</table>
+<div class="pagination">
+    <button id="prevBtn" onclick="prevPage()" disabled>⬅ Prev</button>
+    <span id="pageInfo">Page 1</span>
+    <button id="nextBtn" onclick="nextPage()" disabled>Next ➡</button>
+</div>
+<hr>
+
+<!-- Create Todo -->
+<h2>Create Todo</h2>
+<input type="text" id="newTitle" placeholder="Title">
+<input type="text" id="newDesc" placeholder="Description">
+<button onclick="createTodo()">Add</button>
+<hr>
+
+<script>
+    let currentPage = 1;
+    let totalPages = 1;
+
+    function login() { window.location.href = "/oauth2/authorization/keycloak"; }
+    function logout() { window.location.href = "/logout"; }
+
+    function showMessage(text, type = "success") {
+      const box = document.getElementById("messageBox");
+      box.className = type === "error" ? "error" : "success";
+      box.textContent = text;
+      box.style.display = "block";
+      setTimeout(() => { box.style.display = "none"; }, 3000);
+    }
+
+    async function loadTodos(page = 1) {
+      const res = await fetch(`/todos?page=${page}`);
+      if (!res.ok) {
+        showMessage("Error loading todos: " + res.status, "error");
+        return;
+      }
+      const result = await res.json();
+      renderTodos(result);
+    }
+
+    function renderTodos(result) {
+      const tbody = document.querySelector("#todoTable tbody");
+      tbody.innerHTML = "";
+
+      result.data.forEach(todo => {
+        const row = document.createElement("tr");
+        row.innerHTML = `
+          <td>${todo.id}</td>
+          <td class="title">${todo.title}</td>
+          <td class="desc">${todo.description}</td>
+          <td>
+            <button onclick="startEdit(this, ${todo.id})">Edit</button>
+            <button onclick="deleteTodo(${todo.id})">Delete</button>
+          </td>
+        `;
+        tbody.appendChild(row);
+      });
+
+      currentPage = result.pageNumber;
+      totalPages = result.totalPages;
+
+      document.getElementById("pageInfo").innerText =
+        `Page ${currentPage} of ${totalPages}`;
+      document.getElementById("prevBtn").disabled = currentPage <= 1;
+      document.getElementById("nextBtn").disabled = currentPage >= totalPages;
+    }
+
+    function prevPage() { if (currentPage > 1) loadTodos(currentPage - 1); }
+    function nextPage() { if (currentPage < totalPages) loadTodos(currentPage + 1); }
+
+    async function createTodo() {
+      const title = document.getElementById("newTitle").value;
+      const desc = document.getElementById("newDesc").value;
+      if (!title || !desc) return showMessage("Enter title and description", "error");
+      const res = await fetch("/todos", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, description: desc })
+      });
+      if (res.ok) {
+        showMessage("Todo Created");
+        loadTodos(currentPage);
+      } else {
+        showMessage("Error creating todo: " + res.status, "error");
+      }
+    }
+
+    function startEdit(btn, id) {
+      const row = btn.closest("tr");
+      const titleCell = row.querySelector(".title");
+      const descCell = row.querySelector(".desc");
+
+      const oldTitle = titleCell.textContent;
+      const oldDesc = descCell.textContent;
+
+      titleCell.innerHTML = `<input type="text" value="${oldTitle}">`;
+      descCell.innerHTML = `<input type="text" value="${oldDesc}">`;
+
+      btn.textContent = "Save";
+      btn.onclick = () => saveEdit(btn, id);
+    }
+
+    async function saveEdit(btn, id) {
+      const row = btn.closest("tr");
+      const newTitle = row.querySelector(".title input").value;
+      const newDesc = row.querySelector(".desc input").value;
+
+      const res = await fetch(`/todos/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: newTitle, description: newDesc })
+      });
+
+      if (res.ok) {
+        showMessage("Todo Updated");
+        loadTodos(currentPage);
+      } else {
+        showMessage("Error updating todo: " + res.status, "error");
+      }
+    }
+
+    async function deleteTodo(id) {
+      const res = await fetch(`/todos/${id}`, { method: "DELETE" });
+      if (res.ok) {
+        showMessage("Todo Deleted");
+        loadTodos(currentPage);
+      } else {
+        showMessage("Error deleting todo: " + res.status, "error");
+      }
+    }
+</script>
+</body>
+</html>
